@@ -17,7 +17,10 @@
       <el-checkbox v-model="remember">保持登录</el-checkbox>
       <el-alert v-if="error" class="auth-error" type="error" :title="error" show-icon :closable="false" />
       <el-button class="auth-submit" type="primary" :loading="authStore.loading" @click="submit">登录</el-button>
-      <p class="auth-switch">还没有账号？<RouterLink to="/auth/register">注册</RouterLink></p>
+      <p class="auth-switch auth-switch--links">
+        <RouterLink to="/auth/forgot-password">忘记密码</RouterLink>
+        <RouterLink to="/auth/register">注册</RouterLink>
+      </p>
     </el-form>
   </section>
 </template>

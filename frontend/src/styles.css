@@ -1014,6 +1014,11 @@ a {
   justify-content: flex-end;
 }
 
+.improve-dialog .el-dialog__body {
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+}
+
 .doc-manage .el-upload {
   width: 100%;
 }
@@ -1713,8 +1718,28 @@ a {
   font-weight: 700;
 }
 
+.auth-switch--links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.auth-switch--links a {
+  white-space: nowrap;
+}
+
 .auth-error {
   margin-top: 12px;
+}
+
+.auth-page--reset {
+  grid-template-columns: minmax(0, 1fr) 440px;
+}
+
+.auth-card--reset {
+  width: 100%;
+  max-width: 440px;
 }
 
 @media (max-width: 1200px) {

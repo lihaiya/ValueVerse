@@ -143,6 +143,72 @@ def test_account_profile_password_change_and_email_change(monkeypatch) -> None:
             setattr(settings, name, value)
 
 
+def test_password_reset_request_and_confirm_invalidates_old_session(monkeypatch) -> None:
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    original_smtp = {
+        "smtp_host": settings.smtp_host,
+        "smtp_username": settings.smtp_username,
+        "smtp_password": settings.smtp_password,
+        "smtp_from_email": settings.smtp_from_email,
+    }
+    settings.smtp_host = "smtp.example.com"
+    settings.smtp_username = "wiki@example.com"
+    settings.smtp_password = "smtp-secret"
+    settings.smtp_from_email = "wiki@example.com"
+    sent: dict[str, str] = {}
+
+    def fake_send(recipient: str, code: str) -> None:
+        sent["recipient"] = recipient
+        sent["code"] = code
+
+    monkeypatch.setattr("app.services.mail.send_password_reset_code", fake_send)
+    try:
+        with client:
+            profile_response = client.get("/api/account/profile")
+            assert profile_response.status_code == 200
+            email = profile_response.json()["user"]["email"]
+            stale_cookie = client.cookies.get(settings.auth_cookie_name)
+            assert stale_cookie is not None
+
+            request_response = client.post("/api/auth/password-reset/request", json={"email": email})
+            assert request_response.status_code == 200
+            assert sent["recipient"] == email
+            assert len(sent["code"]) == 6
+
+            confirm_response = client.post(
+                "/api/auth/password-reset/confirm",
+                json={
+                    "email": email,
+                    "code": sent["code"],
+                    "new_password": "pytest-password-reset",
+                    "confirm_password": "pytest-password-reset",
+                },
+            )
+            assert confirm_response.status_code == 200
+
+            stale_session = client.get(
+                "/api/account/profile",
+                cookies={settings.auth_cookie_name: stale_cookie},
+            )
+            assert stale_session.status_code == 401
+
+            old_login = client.post(
+                "/api/auth/login",
+                json={"email": email, "password": "pytest-password"},
+            )
+            assert old_login.status_code == 401
+            new_login = client.post(
+                "/api/auth/login",
+                json={"email": email, "password": "pytest-password-reset"},
+            )
+            assert new_login.status_code == 200
+    finally:
+        for name, value in original_smtp.items():
+            setattr(settings, name, value)
+
+
 def test_llm_config_roundtrip() -> None:
     with client:
         fallback_response = client.get("/api/settings/llm-config")

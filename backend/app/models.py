@@ -242,6 +242,7 @@ class UserAccount(SQLModel, table=True):
     is_active: bool = Field(default=True, sa_column=Column(Boolean, nullable=False))
     is_superuser: bool = Field(default=False, sa_column=Column(Boolean, nullable=False))
     is_verified: bool = Field(default=False, sa_column=Column(Boolean, nullable=False))
+    session_version: int = Field(default=0, sa_column=Column(Integer, nullable=False, default=0, server_default="0"))
     created_at: datetime = Field(default_factory=utcnow, sa_column=Column(DateTime(timezone=True), nullable=False))
     updated_at: datetime = Field(default_factory=utcnow, sa_column=Column(DateTime(timezone=True), nullable=False))
     last_login_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
@@ -253,6 +254,19 @@ class EmailChangeCode(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     user_id: UUID = Field(foreign_key="user_accounts.id", index=True)
     new_email: str = Field(max_length=255, index=True)
+    code_hash: str = Field(max_length=128)
+    expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False, index=True))
+    attempt_count: int = Field(default=0, sa_column=Column(Integer, nullable=False))
+    consumed_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+    created_at: datetime = Field(default_factory=utcnow, sa_column=Column(DateTime(timezone=True), nullable=False))
+
+
+class PasswordResetCode(SQLModel, table=True):
+    __tablename__ = "password_reset_codes"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="user_accounts.id", index=True)
+    email: str = Field(max_length=255, index=True)
     code_hash: str = Field(max_length=128)
     expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False, index=True))
     attempt_count: int = Field(default=0, sa_column=Column(Integer, nullable=False))

@@ -27,6 +27,13 @@ def run_lightweight_migrations() -> None:
     engine = get_engine()
     inspector = inspect(engine)
     table_names = set(inspector.get_table_names())
+    if "user_accounts" in table_names:
+        user_columns = {column["name"] for column in inspector.get_columns("user_accounts")}
+        if "session_version" not in user_columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE user_accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
+                )
     if "llm_configs" not in table_names:
         return
     uuid_type = "UUID" if engine.dialect.name == "postgresql" else "CHAR(36)"
@@ -46,6 +53,7 @@ def run_lightweight_migrations() -> None:
         "audit_logs",
         "external_memory_mappings",
         "email_change_codes",
+        "password_reset_codes",
     ]
     ddl: list[str] = []
     for table_name in scoped_tables:

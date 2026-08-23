@@ -18,7 +18,16 @@ from sqlmodel import Session, col, select
 from app.core.config import get_settings
 from app.core.llm_limits import DEFAULT_LLM_MAX_TOKENS
 from app.db.session import get_session
-from app.models import EmailChangeCode, LLMConfigTable, UserAccount, WebSearchConfigTable, Workspace, WorkspaceMember, utcnow
+from app.models import (
+    EmailChangeCode,
+    LLMConfigTable,
+    PasswordResetCode,
+    UserAccount,
+    WebSearchConfigTable,
+    Workspace,
+    WorkspaceMember,
+    utcnow,
+)
 from app.schemas import (
     AccountProfileRead,
     AuthSessionRead,
@@ -27,6 +36,8 @@ from app.schemas import (
     ChangePasswordRequest,
     LoginRequest,
     OperationResponse,
+    PasswordResetConfirm,
+    PasswordResetRequest,
     UserRegister,
     UserRead,
     WorkspaceCreate,
@@ -82,7 +93,7 @@ def register(payload: UserRegister, response: Response, session: SessionDep) -> 
     session.commit()
     session.refresh(user)
     session.refresh(workspace)
-    _set_session_cookie(response, user.id)
+    _set_session_cookie(response, user)
     return _auth_session(session, user, active_workspace_id=workspace.id)
 
 
@@ -96,7 +107,7 @@ def login(payload: LoginRequest, response: Response, session: SessionDep) -> Aut
     user.last_login_at = utcnow()
     session.add(user)
     session.commit()
-    _set_session_cookie(response, user.id, remember=payload.remember)
+    _set_session_cookie(response, user, remember=payload.remember)
     return _auth_session(session, user)
 
 
@@ -111,6 +122,100 @@ def logout(response: Response) -> OperationResponse:
         path="/",
     )
     return OperationResponse(ok=True, message="logged out")
+
+
+@auth_router.post("/password-reset/request", response_model=OperationResponse)
+def request_password_reset(payload: PasswordResetRequest, session: SessionDep) -> OperationResponse:
+    email = _normalize_email(payload.email)
+    _validate_email(email)
+    settings = get_settings()
+    if not settings.smtp_configured:
+        raise HTTPException(status_code=503, detail="system email is not configured")
+
+    user = session.exec(select(UserAccount).where(UserAccount.email == email)).first()
+    if user is not None and user.is_active:
+        for pending in session.exec(
+            select(PasswordResetCode).where(
+                PasswordResetCode.user_id == user.id,
+                PasswordResetCode.consumed_at.is_(None),
+            )
+        ).all():
+            pending.consumed_at = utcnow()
+            session.add(pending)
+
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        verification = PasswordResetCode(
+            user_id=user.id,
+            email=email,
+            code_hash=_hash_password_reset_code(user.id, email, code),
+            expires_at=utcnow() + timedelta(seconds=settings.email_change_code_ttl_seconds),
+        )
+        session.add(verification)
+        try:
+            mail_service.send_password_reset_code(email, code)
+            session.commit()
+        except mail_service.MailConfigurationError as exc:
+            session.rollback()
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            session.rollback()
+            raise HTTPException(status_code=502, detail="failed to send password reset email") from exc
+
+    return OperationResponse(
+        ok=True,
+        message="if the account exists, a password reset code has been sent",
+        details={"expires_in": settings.email_change_code_ttl_seconds},
+    )
+
+
+@auth_router.post("/password-reset/confirm", response_model=OperationResponse)
+def confirm_password_reset(payload: PasswordResetConfirm, response: Response, session: SessionDep) -> OperationResponse:
+    email = _normalize_email(payload.email)
+    _validate_email(email)
+    now = utcnow()
+    verification = session.exec(
+        select(PasswordResetCode)
+        .where(
+            PasswordResetCode.email == email,
+            PasswordResetCode.consumed_at.is_(None),
+            PasswordResetCode.expires_at > now,
+        )
+        .order_by(PasswordResetCode.created_at.desc())
+    ).first()
+    if verification is None:
+        raise HTTPException(status_code=400, detail="verification code expired or not found")
+    if verification.attempt_count >= get_settings().email_change_code_max_attempts:
+        raise HTTPException(status_code=429, detail="too many verification attempts")
+    if not hmac.compare_digest(
+        verification.code_hash,
+        _hash_password_reset_code(verification.user_id, email, payload.code),
+    ):
+        verification.attempt_count += 1
+        session.add(verification)
+        session.commit()
+        raise HTTPException(status_code=400, detail="invalid verification code")
+
+    user = session.get(UserAccount, verification.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=400, detail="account is unavailable")
+
+    user.hashed_password = hash_password(payload.new_password)
+    user.session_version = (user.session_version or 0) + 1
+    user.updated_at = now
+    verification.consumed_at = now
+    session.add(user)
+    session.add(verification)
+    for pending in session.exec(
+        select(PasswordResetCode).where(
+            PasswordResetCode.user_id == user.id,
+            PasswordResetCode.consumed_at.is_(None),
+        )
+    ).all():
+        pending.consumed_at = now
+        session.add(pending)
+    session.commit()
+    response.delete_cookie(get_settings().auth_cookie_name, path="/")
+    return OperationResponse(ok=True, message="password reset successfully")
 
 
 @auth_router.get("/me", response_model=AuthSessionRead)
@@ -224,14 +329,17 @@ def change_password(
     payload: ChangePasswordRequest,
     context: Annotated[WorkspaceContext, Depends(get_workspace_context)],
     session: SessionDep,
+    response: Response,
 ) -> AuthSessionRead:
     if not verify_password(payload.current_password, context.user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="current password is incorrect")
     context.user.hashed_password = hash_password(payload.new_password)
+    context.user.session_version = (context.user.session_version or 0) + 1
     context.user.updated_at = utcnow()
     session.add(context.user)
     session.commit()
     session.refresh(context.user)
+    _set_session_cookie(response, context.user)
     return _auth_session(session, context.user, active_workspace_id=context.workspace_id)
 
 
@@ -266,10 +374,12 @@ def get_current_user(
 ) -> UserAccount:
     if not session_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="not authenticated")
-    user_id = _verify_session_token(session_token)
+    user_id, token_session_version = _verify_session_token(session_token)
     user = session.get(UserAccount, user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session")
+    if (user.session_version or 0) != token_session_version:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="session expired")
     return user
 
 
@@ -339,12 +449,12 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def _set_session_cookie(response: Response, user_id: UUID, remember: bool = True) -> None:
+def _set_session_cookie(response: Response, user: UserAccount, remember: bool = True) -> None:
     settings = get_settings()
     max_age = settings.auth_session_max_age_seconds if remember else 60 * 60 * 12
     response.set_cookie(
         settings.auth_cookie_name,
-        _create_session_token(user_id, max_age),
+        _create_session_token(user.id, max_age, user.session_version or 0),
         max_age=max_age,
         httponly=True,
         secure=settings.effective_auth_cookie_secure,
@@ -353,19 +463,20 @@ def _set_session_cookie(response: Response, user_id: UUID, remember: bool = True
     )
 
 
-def _create_session_token(user_id: UUID, max_age_seconds: int) -> str:
+def _create_session_token(user_id: UUID, max_age_seconds: int, session_version: int = 0) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(seconds=max_age_seconds)).timestamp()),
+        "ver": session_version,
     }
     body = _b64(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
     signature = _sign(body)
     return f"{body}.{signature}"
 
 
-def _verify_session_token(token: str) -> UUID:
+def _verify_session_token(token: str) -> tuple[UUID, int]:
     try:
         body, signature = token.split(".", 1)
     except ValueError as exc:
@@ -376,11 +487,12 @@ def _verify_session_token(token: str) -> UUID:
         payload = json.loads(_unb64(body).decode("utf-8"))
         expires_at = int(payload.get("exp") or 0)
         user_id = UUID(str(payload.get("sub") or ""))
+        session_version = int(payload.get("ver") or 0)
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session") from exc
     if expires_at <= int(datetime.now(timezone.utc).timestamp()):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="session expired")
-    return user_id
+    return user_id, session_version
 
 
 def _sign(body: str) -> str:
@@ -487,6 +599,11 @@ def _validate_email(email: str) -> None:
 
 def _hash_email_change_code(user_id: UUID, new_email: str, code: str) -> str:
     material = f"email-change:{user_id}:{new_email}:{code}".encode("utf-8")
+    return hmac.new(get_settings().auth_secret.encode("utf-8"), material, hashlib.sha256).hexdigest()
+
+
+def _hash_password_reset_code(user_id: UUID, email: str, code: str) -> str:
+    material = f"password-reset:{user_id}:{email}:{code}".encode("utf-8")
     return hmac.new(get_settings().auth_secret.encode("utf-8"), material, hashlib.sha256).hexdigest()
 
 

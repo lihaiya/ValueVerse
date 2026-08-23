@@ -11,7 +11,13 @@
       <el-button :icon="TrendCharts" type="success" plain @click="rescore">重新打分</el-button>
     </div>
 
-    <el-dialog v-model="improveOpen" title="提交修正反馈" width="520px">
+    <el-dialog
+      v-model="improveOpen"
+      append-to-body
+      class="improve-dialog"
+      title="提交修正反馈"
+      width="min(92vw, 520px)"
+    >
       <el-form label-width="90px">
         <el-form-item label="字段">
           <el-input v-model="improveForm.field" />

@@ -48,6 +48,23 @@ class LoginRequest(BaseModel):
     remember: bool = True
 
 
+class PasswordResetRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+
+
+class PasswordResetConfirm(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=8, max_length=200)
+    confirm_password: str = Field(min_length=8, max_length=200)
+
+    @model_validator(mode="after")
+    def passwords_match(self) -> "PasswordResetConfirm":
+        if self.new_password != self.confirm_password:
+            raise ValueError("new passwords do not match")
+        return self
+
+
 class UserRead(BaseModel):
     id: UUID
     email: str

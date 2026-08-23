@@ -8,6 +8,7 @@ export const router = createRouter({
     { path: '/', redirect: '/dashboard' },
     { path: '/auth/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
     { path: '/auth/register', name: 'register', component: () => import('./views/RegisterView.vue'), meta: { public: true } },
+    { path: '/auth/forgot-password', name: 'forgot-password', component: () => import('./views/PasswordResetView.vue'), meta: { public: true } },
     { path: '/dashboard', name: 'dashboard', component: () => import('./views/DashboardView.vue') },
     { path: '/docs', name: 'docs', component: () => import('./views/DocManageView.vue') },
     { path: '/companies', name: 'companies', component: () => import('./views/CompanyListView.vue') },
