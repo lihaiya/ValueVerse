@@ -10,6 +10,7 @@ from app.services.web_search import (
     _extract_mcp_result_text,
     _mcp_request,
     _results_from_mcp_payload,
+    _resolve_mcp_command,
     _validate_mcp_command,
 )
 
@@ -59,6 +60,26 @@ def test_results_from_plain_text() -> None:
     assert len(results) == 1
     assert results[0].title == "MiniMax Web Search"
     assert results[0].snippet == "plain result"
+
+
+def test_legacy_uvx_profile_uses_image_installed_mcp(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.services.web_search.shutil.which",
+        lambda command: "/usr/local/bin/minimax-coding-plan-mcp" if command == "minimax-coding-plan-mcp" else None,
+    )
+    config = RuntimeWebSearchConfig(
+        profile_name="legacy",
+        provider="minimax_mcp",
+        endpoint="https://api.minimaxi.com",
+        api_key="secret",
+        command="uvx",
+        args=("minimax-coding-plan-mcp", "-y"),
+        tool_name="web_search",
+        timeout_seconds=5,
+        max_results=1,
+    )
+
+    assert _resolve_mcp_command(config) == ("/usr/local/bin/minimax-coding-plan-mcp", ("-y",))
 
 
 @pytest.mark.asyncio

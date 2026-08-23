@@ -231,9 +231,13 @@ class MemoryClient:
         for mapping in mappings:
             if not mapping.external_dataset_id or not mapping.external_data_id:
                 result = ProviderResult(
-                    ok=False,
+                    # A failed first sync can leave a durable mapping without
+                    # remote IDs. There is nothing to delete remotely in that
+                    # case, so allow reparse/delete to continue and retire the
+                    # local mapping.
+                    ok=True,
                     backend=f"{self.provider.name}.delete",
-                    error="external dataset_id/data_id is missing",
+                    error=None,
                 )
             else:
                 try:

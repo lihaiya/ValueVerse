@@ -249,3 +249,33 @@ async def test_provider_failure_is_persisted_as_failed_sync_status() -> None:
         mapping = session.exec(select(ExternalMemoryMapping)).one()
         assert mapping.sync_status == "failed"
         assert mapping.last_error == "provider failed"
+
+
+@pytest.mark.asyncio
+async def test_failed_mapping_without_external_ids_is_safe_to_forget() -> None:
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    workspace_id = uuid4()
+    source_document_id = uuid4()
+    provider = FailingRememberProvider()
+
+    with Session(engine) as session:
+        client = MemoryClient(session=session, provider=provider)
+        await client.remember(
+            content="knowledge that cannot be synced",
+            metadata={"workspace_id": str(workspace_id)},
+            doc_hash="c" * 64,
+            local_resource_id=str(source_document_id),
+        )
+
+        deleted = await client.forget(
+            workspace_id=workspace_id,
+            local_resource_type="source_document",
+            local_resource_id=str(source_document_id),
+        )
+
+        assert deleted["ok"] is True
+        assert deleted["deleted"] == 1
+        assert provider.deleted == []
+        mapping = session.exec(select(ExternalMemoryMapping)).one()
+        assert mapping.sync_status == "deleted"

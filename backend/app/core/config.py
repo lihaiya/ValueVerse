@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     api_docs_enabled: bool | None = None
     max_upload_bytes: int = 200 * 1024 * 1024
     allowed_llm_hosts: str = ""
-    allowed_web_search_commands: str = "uvx"
+    allowed_web_search_commands: str = "uvx,minimax-coding-plan-mcp"
     allowed_web_search_packages: str = "minimax-coding-plan-mcp"
     api_key_encryption_secret: str = "dev-insecure-api-key-encryption-secret"
     smtp_host: str = ""

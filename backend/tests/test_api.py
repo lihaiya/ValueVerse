@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -422,6 +423,49 @@ def test_wiki_web_enrich_falls_back_when_llm_fails(monkeypatch) -> None:
         body = response.json()
         assert "## 联网补充材料" in body["content_md"]
         assert body["yaml_meta"]["web_enrichment"]["result_count"] == 1
+
+
+def test_wiki_web_enrich_falls_back_when_llm_times_out(monkeypatch) -> None:
+    from app.api import routes
+    from app.services.llm_factory import LLMFactory
+    from app.services.web_search import WebSearchClient
+
+    async def fake_search(self, query: str, top_k: int | None = None) -> WebSearchResponse:
+        return WebSearchResponse(
+            query=query,
+            provider="minimax_mcp",
+            endpoint="https://api.minimaxi.com",
+            latency_ms=10,
+            results=[WebSearchResult(title="Public source", url="https://example.com", snippet="Public source snippet.")],
+            raw={},
+        )
+
+    async def slow_generate(prompt: str, response_format: str | None = None, **_: object) -> str:
+        await asyncio.sleep(0.05)
+        return "# should not be used"
+
+    monkeypatch.setattr(WebSearchClient, "search", fake_search)
+    monkeypatch.setattr(LLMFactory, "generate", staticmethod(slow_generate))
+    monkeypatch.setattr(routes, "WEB_ENRICH_LLM_TIMEOUT_SECONDS", 0.01)
+    suffix = uuid4().hex[:8]
+    with client:
+        with Session(get_engine()) as session:
+            node = WikiNode(
+                **scope_kwargs(),
+                title=f"Timeout fallback {suffix}",
+                type="general-concept",
+                yaml_meta={"analysis_status": "parsed", "description": "concept"},
+                content_md=f"# Timeout fallback {suffix}\n\nExisting content",
+            )
+            session.add(node)
+            session.commit()
+            node_id = str(node.id)
+        response = client.post(f"/api/wiki/node/{node_id}/web-enrich", json={"top_k": 1})
+        assert response.status_code == 200
+        body = response.json()
+        assert "should not be used" not in body["content_md"]
+        assert body["yaml_meta"]["web_enrichment"]["result_count"] == 1
+        assert body["yaml_meta"]["external_sources"][0]["url"] == "https://example.com"
 
 
 def test_wiki_web_enrich_query_uses_related_company_context(monkeypatch) -> None:

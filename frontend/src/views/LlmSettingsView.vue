@@ -253,11 +253,11 @@ function selectWebSearchProfile(profile: WebSearchConfig) {
 function applyWebSearchPreset() {
   webForm.profile_name = webForm.profile_name || 'MiniMax Token Plan Web Search'
   webForm.endpoint = 'https://api.minimaxi.com'
-  webForm.command = 'uvx'
+  webForm.command = 'minimax-coding-plan-mcp'
   webForm.tool_name = 'web_search'
   webForm.max_results = webForm.max_results || 5
   webForm.timeout_seconds = webForm.timeout_seconds || 45
-  webArgsText.value = 'minimax-coding-plan-mcp\n-y'
+  webArgsText.value = '-y'
 }
 
 function applyProviderPreset() {
@@ -407,8 +407,8 @@ function blankWebSearchProfile(): WebSearchForm {
     provider: 'minimax_mcp',
     endpoint: 'https://api.minimaxi.com',
     api_key: '',
-    command: 'uvx',
-    args: ['minimax-coding-plan-mcp', '-y'],
+    command: 'minimax-coding-plan-mcp',
+    args: ['-y'],
     tool_name: 'web_search',
     timeout_seconds: 45,
     max_results: 5,

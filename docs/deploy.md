@@ -8,7 +8,8 @@ This project can be deployed with Docker Compose on a single cloud server.
 4. Create those directories on the server and make sure the Docker daemon can write to them.
 5. Keep `FASTEMBED_LOCAL_FILES_ONLY=true` on servers without Hugging Face network access. Preload the model into `${BACKEND_STORAGE_DIR}/fastembed` before starting document processing.
 6. LLM API keys are not configured through Docker environment files. Each user enters their own LLM profile and API key in the frontend settings; the backend stores the key encrypted with `API_KEY_ENCRYPTION_SECRET`.
-7. Start with:
+7. The backend image installs `minimax-coding-plan-mcp==0.0.5` during image build. Runtime web-search requests execute the installed binary directly instead of running `uvx` and resolving packages on every request. Existing saved profiles using `uvx minimax-coding-plan-mcp -y` are automatically redirected to the installed binary.
+8. Start with:
 
 ```bash
 # Adjust these paths to match POSTGRES_DATA_DIR and BACKEND_STORAGE_DIR.

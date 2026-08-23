@@ -55,7 +55,7 @@ services:
       LLM_INSTRUCTOR_MODE: json_mode
       LLM_MAX_COMPLETION_TOKENS: "8192"
       ALLOWED_LLM_HOSTS: ${ALLOWED_LLM_HOSTS:-api.minimaxi.com,api.openai.com,ollama,host.docker.internal}
-      ALLOWED_WEB_SEARCH_COMMANDS: ${ALLOWED_WEB_SEARCH_COMMANDS:-uvx}
+      ALLOWED_WEB_SEARCH_COMMANDS: ${ALLOWED_WEB_SEARCH_COMMANDS:-uvx,minimax-coding-plan-mcp}
       ALLOWED_WEB_SEARCH_PACKAGES: ${ALLOWED_WEB_SEARCH_PACKAGES:-minimax-coding-plan-mcp}
       EMBEDDING_PROVIDER: fastembed
       EMBEDDING_MODEL: jinaai/jina-embeddings-v2-base-zh

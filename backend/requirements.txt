@@ -17,3 +17,4 @@ cryptography>=42,<51
 pytest>=8.0,<9
 pytest-asyncio>=0.23,<1
 uv>=0.5,<1
+minimax-coding-plan-mcp==0.0.5

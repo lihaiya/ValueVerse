@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -84,8 +85,8 @@ def _get_active_config(workspace_id: str = "") -> RuntimeWebSearchConfig:
                 provider="minimax_mcp",
                 endpoint="https://api.minimaxi.com",
                 api_key=None,
-                command="uvx",
-                args=("minimax-coding-plan-mcp", "-y"),
+                command="minimax-coding-plan-mcp",
+                args=("-y",),
                 tool_name="web_search",
                 timeout_seconds=45,
                 max_results=5,
@@ -107,6 +108,7 @@ async def _call_mcp_web_search(config: RuntimeWebSearchConfig, query: str) -> di
     if not config.api_key:
         raise RuntimeError("MiniMax Token Plan API key is required for web search")
     _validate_mcp_command(config)
+    command, args = _resolve_mcp_command(config)
     env = {
         **os.environ,
         "MINIMAX_API_KEY": config.api_key,
@@ -114,8 +116,8 @@ async def _call_mcp_web_search(config: RuntimeWebSearchConfig, query: str) -> di
     }
     try:
         process = await asyncio.create_subprocess_exec(
-            config.command,
-            *config.args,
+            command,
+            *args,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -154,6 +156,19 @@ async def _call_mcp_web_search(config: RuntimeWebSearchConfig, query: str) -> di
             except asyncio.TimeoutError:
                 process.kill()
                 await process.wait()
+
+
+def _resolve_mcp_command(config: RuntimeWebSearchConfig) -> tuple[str, tuple[str, ...]]:
+    """Use the image-installed MCP executable when a legacy uvx profile is saved."""
+    package_name = _mcp_package_name(config)
+    if Path(config.command).name.lower() == "uvx" and package_name:
+        direct_command = shutil.which(package_name)
+        if direct_command:
+            package_index = next(
+                index for index, arg in enumerate(config.args) if arg.strip().lower() == package_name.lower()
+            )
+            return direct_command, tuple(config.args[package_index + 1 :])
+    return config.command, config.args
 
 
 async def _mcp_request(
@@ -294,8 +309,24 @@ def _validate_mcp_command(config: RuntimeWebSearchConfig) -> None:
     if not settings.is_production:
         return
     command_name = Path(config.command).name.lower()
-    if command_name not in settings.allowed_web_search_commands_set:
+    package_name = _mcp_package_name(config)
+    allowed_commands = settings.allowed_web_search_commands_set
+    allowed_packages = settings.allowed_web_search_packages_set
+    if command_name not in allowed_commands and command_name not in allowed_packages:
         raise RuntimeError(f"web search command is not allowed in production: {command_name}")
-    package_name = next((arg.strip().lower() for arg in config.args if arg.strip() and not arg.strip().startswith("-")), "")
-    if package_name not in settings.allowed_web_search_packages_set:
+    if package_name not in allowed_packages:
         raise RuntimeError(f"web search MCP package is not allowed in production: {package_name or '<empty>'}")
+
+
+def _mcp_package_name(config: RuntimeWebSearchConfig) -> str:
+    command_name = Path(config.command).name.lower()
+    if command_name in get_settings().allowed_web_search_packages_set:
+        return command_name
+    return next(
+        (
+            arg.strip().lower()
+            for arg in config.args
+            if arg.strip() and not arg.strip().startswith("-") and "=" not in arg
+        ),
+        "",
+    )

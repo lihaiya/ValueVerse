@@ -1,4 +1,5 @@
 from base64 import b64encode
+import asyncio
 import re
 from time import perf_counter
 from typing import Annotated, Callable
@@ -68,6 +69,7 @@ from app.services.web_search import WebSearchClient
 public_router = APIRouter()
 router = APIRouter(dependencies=[Depends(get_workspace_context)])
 SessionDep = Annotated[Session, Depends(get_session)]
+WEB_ENRICH_LLM_TIMEOUT_SECONDS = 18
 
 
 def _scope_record(record: object, context: WorkspaceContextDep) -> None:
@@ -234,11 +236,14 @@ async def web_enrich_wiki_node(
     prompt = _build_web_enrich_prompt(node, old_content, web_result.results)
     try:
         generated = _clean_generated_markdown(
-            await LLMFactory.generate(
-                prompt,
-                response_format=None,
-                workspace_id=context.workspace_id,
-                owner_user_id=context.user_id,
+            await asyncio.wait_for(
+                LLMFactory.generate(
+                    prompt,
+                    response_format=None,
+                    workspace_id=context.workspace_id,
+                    owner_user_id=context.user_id,
+                ),
+                timeout=WEB_ENRICH_LLM_TIMEOUT_SECONDS,
             )
         )
         new_content = _finalize_web_enrichment_content(node, generated, old_content, web_result.results)
