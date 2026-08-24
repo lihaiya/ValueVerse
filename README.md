@@ -91,6 +91,10 @@ ValueVerse 仅为研究知识库工具，不提供任何投资建议，不构成
 
 ## 大模型人力资源系统：https://github.com/FreeAiHR/FreeAiHR
 
+## 大模型价值投资系统：https://github.com/lihaiya/ValueVerse
+
+## 大模型RPA-Agent系统：https://github.com/lihaiya/maxagent
+
 ## 大模型智能运维系统：https://github.com/lihaiya/FreeAiOps
 
 ## Redis集群双活架构工具：https://github.com/GouSanDian/Redis-Syncer-HA-Tool
